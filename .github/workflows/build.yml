@@ -1,5 +1,4 @@
 name: Build APK
-
 on:
   push:
     branches: [ main ]
@@ -10,21 +9,64 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Обновили checkout до версии v4
+      # 1. Скачиваем код
       - uses: actions/checkout@v4
 
-      # Сборщик Buildozer
-      - name: Build with Buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
+      # 2. Устанавливаем Java 17 (нужна для Android)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          command: buildozer android debug
-          buildozer_version: master
+          distribution: 'temurin'
+          java-version: '17'
 
-      # Обновили загрузку артефакта до версии v4 (именно здесь была ошибка)
+      # 3. Устанавливаем Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      # 4. Устанавливаем системные библиотеки (как в Linux)
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3-pip build-essential git python3 python3-dev ffmpeg \
+            libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
+            libportmidi-dev libswscale-dev libavformat-dev libavcodec-dev \
+            zlib1g-dev libgstreamer1.0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            libtool libtool-bin autoconf automake libffi-dev libssl-dev zip unzip
+
+      # 5. Устанавливаем сборщик Buildozer
+      - name: Install Buildozer
+        run: |
+          pip install --upgrade pip
+          pip install buildozer cython
+
+      # 6. Генерируем настройки, если их нет (автоматически)
+      - name: Init Buildozer Spec
+        run: |
+          if [ ! -f buildozer.spec ]; then
+            buildozer init
+            # Авто-настройка файла (меняем название и архитектуру)
+            sed -i 's/title = My Application/title = DiamondClicker/' buildozer.spec
+            sed -i 's/package.name = myapp/package.name = diamondclicker/' buildozer.spec
+            # Важно: ставим архитектуру arm64-v8a (современные телефоны)
+            sed -i 's/#android.archs = arm64-v8a, armeabi-v7a/android.archs = arm64-v8a/' buildozer.spec
+            # Разрешаем сохранение файлов
+            sed -i 's/#android.permissions = INTERNET/android.permissions = WRITE_EXTERNAL_STORAGE/' buildozer.spec
+          fi
+
+      # 7. Запускаем сборку
+      - name: Build with Buildozer
+        run: |
+          # yes | ... нужно, чтобы автоматически соглашаться с лицензиями
+          yes | buildozer android debug
+
+      # 8. Загружаем готовый файл
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: package
           path: bin/*.apk
-          compression-level: 0 # Без сжатия, чтобы быстрее скачать
+          compression-level: 0
