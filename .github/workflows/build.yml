@@ -3,15 +3,17 @@ name: Build APK
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v2
+      # Обновили checkout до версии v4
+      - uses: actions/checkout@v4
 
-      # Этот шаг собирает APK автоматически
+      # Сборщик Buildozer
       - name: Build with Buildozer
         uses: ArtemSBulgakov/buildozer-action@v1
         id: buildozer
@@ -19,9 +21,10 @@ jobs:
           command: buildozer android debug
           buildozer_version: master
 
-      # Этот шаг загружает готовый файл
+      # Обновили загрузку артефакта до версии v4 (именно здесь была ошибка)
       - name: Upload artifacts
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v4
         with:
           name: package
           path: bin/*.apk
+          compression-level: 0 # Без сжатия, чтобы быстрее скачать
