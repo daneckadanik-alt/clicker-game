@@ -26,14 +26,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # 3. Python 3.9
+      # 3. Python 3.9 (самый стабильный для Kivy)
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.9'
 
-      # 4. Устанавливаем ТОЛЬКО необходимые системные зависимости
-      # Я убрал gstreamer, который вызывал ошибку. Он не нужен для сборки APK.
+      # 4. Системные зависимости
       - name: Install System Dependencies
         run: |
           sudo apt-get update
@@ -41,34 +40,57 @@ jobs:
             build-essential git python3-dev \
             libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
             libportmidi-dev \
-            zlib1g-dev libtool libtool-bin autoconf automake libffi-dev \
-            libssl-dev zip unzip libltdl-dev
+            libffi-dev libssl-dev zip unzip zlib1g-dev \
+            libtool libtool-bin autoconf automake
 
-      # 5. Buildozer
-      - name: Install Buildozer
+      # 5. Установка Buildozer и ПРАВИЛЬНОГО Cython
+      # ВАЖНО: Мы принудительно ставим Cython версии 0.29.36.
+      # Новая версия 3.x ломает сборку Kivy.
+      - name: Install Buildozer dependencies
         run: |
           pip install --upgrade pip
-          pip install buildozer cython
+          pip install buildozer
+          pip install "cython==0.29.36"
 
-      # 6. Настройка buildozer.spec
-      - name: Configure Buildozer
+      # 6. Создаем buildozer.spec ВРУЧНУЮ
+      # Вместо того чтобы править файл командами sed, мы создаем его с нуля.
+      # Это гарантирует, что настройки будут идеальными.
+      - name: Create Buildozer Spec
         run: |
-          buildozer init
-          sed -i 's/title = My Application/title = DiamondClicker/' buildozer.spec
-          sed -i 's/package.name = myapp/package.name = diamondclicker/' buildozer.spec
-          sed -i 's/package.domain = org.test/package.domain = org.l1mzy/' buildozer.spec
+          cat > buildozer.spec <<EOF
+          [app]
+          title = Diamond Clicker
+          package.name = diamondclicker
+          package.domain = org.l1mzy
+          source.dir = .
+          source.include_exts = py,png,jpg,kv,atlas,json
+          version = 0.1
           
-          # Жестко ставим архитектуру 64-бит
-          sed -i 's/^.*android.archs =.*/android.archs = arm64-v8a/' buildozer.spec
+          # Требования
+          requirements = python3,kivy==2.3.0,pillow
           
-          # Разрешения и лицензии
-          sed -i 's/#android.permissions = INTERNET/android.permissions = WRITE_EXTERNAL_STORAGE/' buildozer.spec
-          sed -i 's/#android.accept_sdk_license = False/android.accept_sdk_license = True/' buildozer.spec
+          orientation = portrait
+          fullscreen = 0
           
-          # Добавляем pillow
-          sed -i 's/requirements = python3,kivy/requirements = python3,kivy,pillow/' buildozer.spec
+          # Права и Архитектура (только 64 бит)
+          android.permissions = WRITE_EXTERNAL_STORAGE
+          android.archs = arm64-v8a
+          android.allow_backup = True
+          
+          # Автоматическое принятие лицензии
+          android.accept_sdk_license = True
+          
+          # API настройки (стандартные)
+          android.api = 33
+          android.minapi = 21
+          android.ndk_api = 21
+          
+          [buildozer]
+          log_level = 2
+          warn_on_root = 1
+          EOF
 
-      # 7. Сборка
+      # 7. Запуск сборки
       - name: Build with Buildozer
         run: |
           yes | buildozer android debug
