@@ -6,26 +6,33 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04 # Используем стабильную версию Ubuntu (не latest), чтобы избежать сюрпризов
 
     steps:
-      # 1. Скачиваем код
       - uses: actions/checkout@v4
 
-      # 2. Устанавливаем Java 17 (нужна для Android)
+      # 1. Освобождаем место (иногда сборка падает из-за нехватки памяти)
+      - name: Free Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+
+      # 2. Устанавливаем Java 17
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      # 3. Устанавливаем Python
+      # 3. Устанавливаем Python 3.9 (самый стабильный для сборки Kivy)
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.9'
 
-      # 4. Устанавливаем системные библиотеки (как в Linux)
+      # 4. Устанавливаем системные зависимости
       - name: Install System Dependencies
         run: |
           sudo apt-get update
@@ -37,33 +44,43 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             libtool libtool-bin autoconf automake libffi-dev libssl-dev zip unzip
 
-      # 5. Устанавливаем сборщик Buildozer
+      # 5. Устанавливаем Buildozer
       - name: Install Buildozer
         run: |
           pip install --upgrade pip
           pip install buildozer cython
 
-      # 6. Генерируем настройки, если их нет (автоматически)
-      - name: Init Buildozer Spec
+      # 6. Создаем и НАСТРАИВАЕМ buildozer.spec
+      # Мы используем жесткую замену через sed, чтобы гарантировать настройки
+      - name: Configure Buildozer
         run: |
-          if [ ! -f buildozer.spec ]; then
-            buildozer init
-            # Авто-настройка файла (меняем название и архитектуру)
-            sed -i 's/title = My Application/title = DiamondClicker/' buildozer.spec
-            sed -i 's/package.name = myapp/package.name = diamondclicker/' buildozer.spec
-            # Важно: ставим архитектуру arm64-v8a (современные телефоны)
-            sed -i 's/#android.archs = arm64-v8a, armeabi-v7a/android.archs = arm64-v8a/' buildozer.spec
-            # Разрешаем сохранение файлов
-            sed -i 's/#android.permissions = INTERNET/android.permissions = WRITE_EXTERNAL_STORAGE/' buildozer.spec
-          fi
+          buildozer init
+          
+          # Меняем название
+          sed -i 's/title = My Application/title = DiamondClicker/' buildozer.spec
+          sed -i 's/package.name = myapp/package.name = diamondclicker/' buildozer.spec
+          sed -i 's/package.domain = org.test/package.domain = org.l1mzy/' buildozer.spec
+          
+          # ВАЖНО: Принудительно ставим ТОЛЬКО 64-битную архитектуру (решает 90% проблем)
+          # Регулярное выражение меняет любую строку android.archs на нужную нам
+          sed -i 's/^.*android.archs =.*/android.archs = arm64-v8a/' buildozer.spec
+          
+          # Разрешаем сохранение
+          sed -i 's/#android.permissions = INTERNET/android.permissions = WRITE_EXTERNAL_STORAGE/' buildozer.spec
+          
+          # Автоматически принимаем лицензии
+          sed -i 's/#android.accept_sdk_license = False/android.accept_sdk_license = True/' buildozer.spec
+          
+          # Добавляем pillow (библиотека для работы с изображениями, часто нужна)
+          sed -i 's/requirements = python3,kivy/requirements = python3,kivy,pillow/' buildozer.spec
 
-      # 7. Запускаем сборку
+      # 7. Запуск сборки
+      # Buildozer сам скачает нужную ему NDK (v25b), игнорируя системную
       - name: Build with Buildozer
         run: |
-          # yes | ... нужно, чтобы автоматически соглашаться с лицензиями
           yes | buildozer android debug
 
-      # 8. Загружаем готовый файл
+      # 8. Загрузка результата
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
